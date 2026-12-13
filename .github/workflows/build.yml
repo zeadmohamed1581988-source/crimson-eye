@@ -86,6 +86,30 @@ jobs:
                           android:name="android.service.wallpaper"
                           android:resource="@xml/wallpaper" />
                   </service>
+                  <service
+                      android:name=".SilkService"
+                      android:exported="true"
+                      android:label="Red Silk Eye"
+                      android:permission="android.permission.BIND_WALLPAPER">
+                      <intent-filter>
+                          <action android:name="android.service.wallpaper.WallpaperService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.service.wallpaper"
+                          android:resource="@xml/wallpaper" />
+                  </service>
+                  <service
+                      android:name=".LightningService"
+                      android:exported="true"
+                      android:label="Lightning Eyes"
+                      android:permission="android.permission.BIND_WALLPAPER">
+                      <intent-filter>
+                          <action android:name="android.service.wallpaper.WallpaperService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.service.wallpaper"
+                          android:resource="@xml/wallpaper" />
+                  </service>
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
@@ -117,7 +141,6 @@ jobs:
 
           import android.app.Activity;
           import android.app.WallpaperManager;
-          import android.content.ComponentName;
           import android.content.Intent;
           import android.os.Bundle;
 
@@ -126,17 +149,442 @@ jobs:
               protected void onCreate(Bundle b) {
                   super.onCreate(b);
                   try {
-                      Intent i = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
-                      i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
-                              new ComponentName(this, EyeService.class));
-                      startActivity(i);
+                      startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
                   } catch (Exception e) {
-                      try {
-                          startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
-                      } catch (Exception e2) {
-                      }
                   }
                   finish();
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/crimson/eye/LiveBase.java <<'EOF'
+          package com.crimson.eye;
+
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.LinearGradient;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.RadialGradient;
+          import android.graphics.Shader;
+          import android.hardware.Sensor;
+          import android.hardware.SensorEvent;
+          import android.hardware.SensorEventListener;
+          import android.hardware.SensorManager;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.SystemClock;
+          import android.service.wallpaper.WallpaperService;
+          import android.view.MotionEvent;
+          import android.view.SurfaceHolder;
+          import java.util.Random;
+
+          public abstract class LiveBase extends WallpaperService {
+              static class St {
+                  float x, y, tight, flash;
+                  float blink = 1f;
+              }
+
+              abstract void draw(Canvas c, int W, int H, float t, St s);
+
+              static float hash(int a, int b) {
+                  int h = a * 374761393 + b * 668265263;
+                  h = (h ^ (h >>> 13)) * 1274126177;
+                  h = h ^ (h >>> 16);
+                  return (h & 0xFFFF) / 65535f;
+              }
+
+              static void drawEye(Canvas c, Paint p, float cx, float cy, float w, float hb, float blink,
+                                  float lx, float ly, float tight, float irisR, int skinTop, int skinBot) {
+                  float h = hb * Math.max(0.04f, blink);
+                  float x0 = cx - w / 2f;
+                  float x1 = cx + w / 2f;
+                  Path eye = new Path();
+                  eye.moveTo(x0, cy);
+                  eye.quadTo(cx, cy - 2f * h, x1, cy);
+                  eye.quadTo(cx, cy + 1.3f * h, x0, cy);
+                  eye.close();
+                  c.save();
+                  c.clipPath(eye);
+                  p.setStyle(Paint.Style.FILL);
+                  p.setShader(new LinearGradient(0f, cy - h, 0f, cy + h, skinTop, skinBot, Shader.TileMode.CLAMP));
+                  c.drawRect(x0, cy - 2f * h, x1, cy + 2f * h, p);
+                  p.setShader(null);
+                  float ix = cx + lx * w * 0.16f;
+                  float iy = cy + ly * hb * 0.35f;
+                  p.setShader(new RadialGradient(ix, iy, irisR,
+                          new int[]{0xFFFFB050, 0xFFFF3A28, 0xFFC80F1E, 0xFF5A0008},
+                          new float[]{0f, 0.35f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+                  c.drawCircle(ix, iy, irisR, p);
+                  p.setShader(null);
+                  p.setColor(0xFF0A0003);
+                  c.drawCircle(ix, iy, irisR * (0.42f - 0.18f * tight), p);
+                  p.setColor(0xCCFFFFFF);
+                  c.drawCircle(ix - irisR * 0.3f, iy - irisR * 0.32f, irisR * 0.16f, p);
+                  c.drawCircle(ix + irisR * 0.25f, iy + irisR * 0.22f, irisR * 0.08f, p);
+                  p.setShader(new LinearGradient(0f, cy - h, 0f, cy - h * 0.2f, 0xAA000000, 0x00000000, Shader.TileMode.CLAMP));
+                  c.drawRect(x0, cy - 2f * h, x1, cy, p);
+                  p.setShader(null);
+                  c.restore();
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(Math.max(3f, w * 0.03f));
+                  p.setColor(0xFF150208);
+                  Path up = new Path();
+                  up.moveTo(x0, cy);
+                  up.quadTo(cx, cy - 2f * h, x1, cy);
+                  c.drawPath(up, p);
+                  p.setStrokeWidth(Math.max(2f, w * 0.012f));
+                  p.setColor(0xAA200308);
+                  Path lo = new Path();
+                  lo.moveTo(x0, cy);
+                  lo.quadTo(cx, cy + 1.3f * h, x1, cy);
+                  c.drawPath(lo, p);
+                  p.setStyle(Paint.Style.FILL);
+              }
+
+              @Override
+              public Engine onCreateEngine() {
+                  return new E();
+              }
+
+              class E extends Engine implements SensorEventListener {
+                  final Handler handler = new Handler(Looper.getMainLooper());
+                  final Random rnd = new Random(7);
+                  final long[] taps = new long[4];
+                  final St st = new St();
+                  SensorManager sensorManager;
+                  Sensor accel;
+                  boolean visible = false;
+                  boolean pressed = false;
+                  int W = 720, H = 1280;
+                  float tiltX, tiltY, touchX, touchY;
+                  long lastTouch = -100000L, flashUntil = 0L, blinkStart = -100000L, nextBlink = 2000L;
+
+                  final Runnable loop = new Runnable() {
+                      @Override
+                      public void run() {
+                          drawFrame();
+                      }
+                  };
+
+                  @Override
+                  public void onCreate(SurfaceHolder holder) {
+                      super.onCreate(holder);
+                      setTouchEventsEnabled(true);
+                      sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
+                      if (sensorManager != null) {
+                          accel = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+                      }
+                  }
+
+                  @Override
+                  public void onSurfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+                      super.onSurfaceChanged(holder, format, w, h);
+                      W = w;
+                      H = h;
+                  }
+
+                  @Override
+                  public void onVisibilityChanged(boolean v) {
+                      visible = v;
+                      handler.removeCallbacks(loop);
+                      if (v) {
+                          if (sensorManager != null && accel != null) {
+                              sensorManager.registerListener(this, accel, SensorManager.SENSOR_DELAY_GAME);
+                          }
+                          handler.post(loop);
+                      } else if (sensorManager != null) {
+                          sensorManager.unregisterListener(this);
+                      }
+                  }
+
+                  @Override
+                  public void onDestroy() {
+                      visible = false;
+                      handler.removeCallbacks(loop);
+                      if (sensorManager != null) sensorManager.unregisterListener(this);
+                      super.onDestroy();
+                  }
+
+                  @Override
+                  public void onSensorChanged(SensorEvent e) {
+                      float ax = e.values[0];
+                      float ay = e.values[1];
+                      tiltX = Math.max(-1f, Math.min(1f, -ax / 5f));
+                      tiltY = Math.max(-1f, Math.min(1f, (ay - 6f) / 4f));
+                  }
+
+                  @Override
+                  public void onAccuracyChanged(Sensor s, int a) {
+                  }
+
+                  @Override
+                  public void onTouchEvent(MotionEvent e) {
+                      long now = SystemClock.uptimeMillis();
+                      int act = e.getActionMasked();
+                      if (act == MotionEvent.ACTION_DOWN) {
+                          pressed = true;
+                          taps[0] = taps[1];
+                          taps[1] = taps[2];
+                          taps[2] = taps[3];
+                          taps[3] = now;
+                          if (taps[0] > 0 && now - taps[0] < 1500) {
+                              flashUntil = now + 900;
+                              taps[0] = 0;
+                              taps[1] = 0;
+                              taps[2] = 0;
+                              taps[3] = 0;
+                          }
+                      }
+                      if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                          pressed = false;
+                      }
+                      touchX = Math.max(-1f, Math.min(1f, (e.getX() / W - 0.5f) * 2f));
+                      touchY = Math.max(-1f, Math.min(1f, (e.getY() / H - 0.5f) * 2f));
+                      lastTouch = now;
+                  }
+
+                  void drawFrame() {
+                      if (!visible) return;
+                      SurfaceHolder holder = getSurfaceHolder();
+                      Canvas c = null;
+                      try {
+                          c = Build.VERSION.SDK_INT >= 26 ? holder.lockHardwareCanvas() : holder.lockCanvas();
+                          if (c != null) render(c);
+                      } catch (Exception ex) {
+                      } finally {
+                          if (c != null) {
+                              try {
+                                  holder.unlockCanvasAndPost(c);
+                              } catch (Exception ex2) {
+                              }
+                          }
+                      }
+                      handler.removeCallbacks(loop);
+                      if (visible) handler.postDelayed(loop, 33);
+                  }
+
+                  void render(Canvas c) {
+                      long now = SystemClock.uptimeMillis();
+                      float t = now / 1000f;
+                      float tx, ty;
+                      if (now - lastTouch < 1800) {
+                          tx = touchX;
+                          ty = touchY;
+                      } else {
+                          tx = tiltX * 0.9f + 0.35f * (float) Math.sin(t * 0.6f);
+                          ty = tiltY * 0.7f + 0.15f * (float) Math.sin(t * 0.9f + 1f);
+                      }
+                      st.x += (tx - st.x) * 0.15f;
+                      st.y += (ty - st.y) * 0.15f;
+                      float tt = pressed ? 1f : 0.45f * (0.5f + 0.5f * (float) Math.sin(t * 0.5f));
+                      st.tight += (tt - st.tight) * 0.12f;
+                      if (now > nextBlink) {
+                          blinkStart = now;
+                          nextBlink = now + 2500 + rnd.nextInt(3500);
+                      }
+                      long bd = now - blinkStart;
+                      st.blink = bd < 300 ? Math.abs(bd - 150) / 150f : 1f;
+                      st.blink *= 1f - 0.2f * st.tight;
+                      st.flash = now < flashUntil ? (flashUntil - now) / 900f : 0f;
+                      draw(c, W, H, t, st);
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/crimson/eye/SilkService.java <<'EOF'
+          package com.crimson.eye;
+
+          import android.graphics.Canvas;
+          import android.graphics.LinearGradient;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.Shader;
+
+          public class SilkService extends LiveBase {
+              final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+              static final float[] EDGE = {0.12f, 0.23f, 0.33f, 0.41f};
+              static final int[] BRIGHT = {0xFF7A0010, 0xFFB00A1A, 0xFFDC1226, 0xFFFF3B3B};
+
+              void layer(Canvas c, int W, int H, float t, int k, St s, boolean top) {
+                  Paint p = paint;
+                  float base = top ? H * EDGE[k] : H * (1f - EDGE[k]);
+                  float amp = H * (0.018f + 0.004f * k);
+                  base += (top ? 1f : -1f) * s.y * H * 0.012f * (k + 1);
+                  float ph = t * (0.35f + 0.08f * k) * (top ? 1f : -1f) + k * 1.7f + (top ? 0f : 2.1f) + s.x * (k + 1) * 0.8f;
+                  Path curve = new Path();
+                  int n = 26;
+                  for (int i = 0; i <= n; i++) {
+                      float x = -20f + i * (W + 40f) / n;
+                      float y = base + amp * (float) Math.sin(x * 0.011f + ph)
+                              + amp * 0.5f * (float) Math.sin(x * 0.027f + ph * 1.6f + k);
+                      if (i == 0) curve.moveTo(x, y);
+                      else curve.lineTo(x, y);
+                  }
+                  Path fill = new Path(curve);
+                  if (top) {
+                      fill.lineTo(W + 20f, -20f);
+                      fill.lineTo(-20f, -20f);
+                  } else {
+                      fill.lineTo(W + 20f, H + 20f);
+                      fill.lineTo(-20f, H + 20f);
+                  }
+                  fill.close();
+                  int dk = 0xFF1C0004;
+                  p.setStyle(Paint.Style.FILL);
+                  if (top) {
+                      p.setShader(new LinearGradient(0f, base - H * 0.22f, 0f, base + amp, dk, BRIGHT[k], Shader.TileMode.CLAMP));
+                  } else {
+                      p.setShader(new LinearGradient(0f, base - amp, 0f, base + H * 0.22f, BRIGHT[k], dk, Shader.TileMode.CLAMP));
+                  }
+                  c.drawPath(fill, p);
+                  p.setShader(null);
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(3f + k);
+                  p.setColor(0xB0FF5A4A);
+                  c.drawPath(curve, p);
+                  p.setStyle(Paint.Style.FILL);
+              }
+
+              @Override
+              void draw(Canvas c, int W, int H, float t, St s) {
+                  Paint p = paint;
+                  float S = Math.min((float) W, H * 0.6f);
+                  c.drawColor(0xFF1E0004);
+                  p.setStyle(Paint.Style.FILL);
+                  p.setShader(new LinearGradient(0f, H * 0.38f, 0f, H * 0.62f, 0xFF140003, 0xFF3A0610, Shader.TileMode.CLAMP));
+                  c.drawRect(0f, H * 0.3f, W, H * 0.7f, p);
+                  p.setShader(null);
+                  for (int k = 0; k < 3; k++) {
+                      layer(c, W, H, t, k, s, true);
+                      layer(c, W, H, t, k, s, false);
+                  }
+                  float cy = H * 0.5f + s.y * S * 0.03f;
+                  float cx = W * 0.46f + s.x * S * 0.04f;
+                  drawEye(c, p, cx, cy, S * 0.66f, S * 0.17f, s.blink, s.x, s.y, s.tight, S * 0.21f, 0xFFE8C8C0, 0xFFB87878);
+                  layer(c, W, H, t, 3, s, true);
+                  layer(c, W, H, t, 3, s, false);
+                  p.setStyle(Paint.Style.FILL);
+                  for (int i = 0; i < 30; i++) {
+                      float x = hash(i, 1) * W + 12f * (float) Math.sin(t + i);
+                      float y = hash(i, 2) * H - t * 30f * (0.3f + hash(i, 3));
+                      y = y - (float) Math.floor(y / H) * H;
+                      p.setColor(0x78FF503C);
+                      c.drawCircle(x, y, 1.5f + 2f * hash(i, 4), p);
+                  }
+                  if (s.flash > 0f) {
+                      p.setColor(((int) (s.flash * 110f) << 24) | 0xFF4030);
+                      c.drawRect(0f, 0f, W, H, p);
+                  }
+              }
+          }
+          EOF
+
+          cat > app/src/main/java/com/crimson/eye/LightningService.java <<'EOF'
+          package com.crimson.eye;
+
+          import android.graphics.Canvas;
+          import android.graphics.Color;
+          import android.graphics.LinearGradient;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.Shader;
+
+          public class LightningService extends LiveBase {
+              final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+              @Override
+              void draw(Canvas c, int W, int H, float t, St s) {
+                  Paint p = paint;
+                  float S = Math.min((float) W, H * 0.6f);
+                  c.drawColor(Color.BLACK);
+                  float cy = H * 0.42f + s.y * S * 0.02f;
+                  float hh = S * 0.17f;
+                  int fi = (int) (t * 14f);
+                  float jit = S * (0.035f + 0.05f * s.flash);
+                  int n = 34;
+                  float[] xs = new float[n + 1];
+                  float[] ty = new float[n + 1];
+                  float[] by = new float[n + 1];
+                  for (int i = 0; i <= n; i++) {
+                      float x = i * (float) W / n;
+                      float wave = (float) Math.sin(x * 0.012f + t * 0.8f) * S * 0.03f;
+                      xs[i] = x;
+                      ty[i] = cy - hh * (0.85f + 0.25f * (float) Math.sin(x * 0.008f + 1f)) + wave + (hash(i, fi) - 0.5f) * jit;
+                      by[i] = cy + hh * (0.85f + 0.25f * (float) Math.sin(x * 0.009f + 2f)) - wave * 0.5f + (hash(i + 100, fi) - 0.5f) * jit;
+                  }
+                  Path te = new Path();
+                  Path be = new Path();
+                  Path slit = new Path();
+                  for (int i = 0; i <= n; i++) {
+                      if (i == 0) {
+                          te.moveTo(xs[i], ty[i]);
+                          be.moveTo(xs[i], by[i]);
+                          slit.moveTo(xs[i], ty[i]);
+                      } else {
+                          te.lineTo(xs[i], ty[i]);
+                          be.lineTo(xs[i], by[i]);
+                          slit.lineTo(xs[i], ty[i]);
+                      }
+                  }
+                  for (int i = n; i >= 0; i--) {
+                      slit.lineTo(xs[i], by[i]);
+                  }
+                  slit.close();
+
+                  c.save();
+                  c.clipPath(slit);
+                  p.setStyle(Paint.Style.FILL);
+                  p.setShader(new LinearGradient(0f, cy - hh, 0f, cy + hh * 1.2f,
+                          new int[]{0xFF2A0610, 0xFF7A2030, 0xFFE0805A, 0xFFFFB07A},
+                          new float[]{0f, 0.4f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+                  c.drawRect(0f, cy - hh * 1.5f, W, cy + hh * 1.5f, p);
+                  p.setShader(null);
+                  float topY = cy - hh * 1.3f;
+                  p.setColor(0xFF1A0408);
+                  for (int i = 0; i < 14; i++) {
+                      float bx = (i + hash(i, 7) * 0.6f) * W / 13f;
+                      float len = hh * (0.9f + 1.1f * hash(i, 9));
+                      Path tri = new Path();
+                      tri.moveTo(bx - W * 0.03f, topY);
+                      tri.lineTo(bx + W * 0.03f, topY);
+                      tri.lineTo(bx + (hash(i, 11) - 0.5f) * W * 0.05f, topY + len);
+                      tri.close();
+                      c.drawPath(tri, p);
+                  }
+                  float ey = cy + hh * 0.12f + s.y * S * 0.01f;
+                  drawEye(c, p, W * 0.3f + s.x * S * 0.02f, ey, S * 0.4f, S * 0.11f, s.blink, s.x, s.y, s.tight, S * 0.115f, 0xFF5A2A3A, 0xFFC07880);
+                  drawEye(c, p, W * 0.7f + s.x * S * 0.02f, ey, S * 0.4f, S * 0.11f, s.blink, s.x, s.y, s.tight, S * 0.115f, 0xFF5A2A3A, 0xFFC07880);
+                  c.restore();
+
+                  p.setStyle(Paint.Style.STROKE);
+                  p.setStrokeWidth(S * 0.02f);
+                  p.setColor(0x55FF3030);
+                  c.drawPath(te, p);
+                  c.drawPath(be, p);
+                  p.setStrokeWidth(S * 0.007f);
+                  p.setColor(0xFFFFFFFF);
+                  c.drawPath(te, p);
+                  c.drawPath(be, p);
+                  int nb = 10 + (int) (s.flash * 20f);
+                  p.setStrokeWidth(2f);
+                  p.setColor(0xC8FFFFFF);
+                  for (int k = 0; k < nb; k++) {
+                      int i = (int) (hash(k, fi + 5) * n);
+                      boolean up = hash(k, fi + 9) > 0.5f;
+                      float x0 = xs[i];
+                      float y0 = up ? ty[i] : by[i];
+                      float dx = (hash(k, fi + 1) - 0.5f) * S * 0.12f;
+                      float dy = (up ? -1f : 1f) * hash(k, fi + 2) * S * 0.08f;
+                      c.drawLine(x0, y0, x0 + dx, y0 + dy, p);
+                  }
+                  p.setStyle(Paint.Style.FILL);
+                  if (s.flash > 0f) {
+                      p.setColor(((int) (s.flash * 110f) << 24) | 0xFFFFFF);
+                      c.drawRect(0f, 0f, W, H, p);
+                  }
               }
           }
           EOF
